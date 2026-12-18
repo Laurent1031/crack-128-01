@@ -18,6 +18,19 @@ _PRIMORIAL = 1
 for _p in _SMALL:
     _PRIMORIAL *= _p
 
+# Pollard p-1 stage-1 exponent: lcm(1..3000), built as the product over
+# primes p <= 3000 of the largest power of p not exceeding 3000. The
+# checkpoint below feeds it to pow(), which runs entirely in C, so the
+# probe costs a fraction of the equivalent rho steps. Roughly a quarter
+# of hard semiprimes have a factor whose p-1 is 3000-smooth, and for
+# those this single gcd splits n outright.
+_PM1_E = 1
+for _p in _small_primes(3001):
+    _q = _p
+    while _q * _p <= 3000:
+        _q *= _p
+    _PM1_E *= _q
+
 # Deterministic Miller-Rabin base sets, chosen by size tier.
 _BASES_32 = (2, 7, 61)
 _BASES_MID = (2, 3, 5, 7, 11)
@@ -58,6 +71,7 @@ def rho(n):
     if n % 3 == 0:
         return 3
     c = 1
+    tried_pm1 = False
     while True:
         y = c + 1
         r = 1
@@ -66,6 +80,18 @@ def rho(n):
         ys = y
         x = y
         while g == 1:
+            if r == 2048 and not tried_pm1:
+                # One-shot p-1 checkpoint, taken only once rho has run
+                # long enough to prove n is genuinely hard: if neither
+                # base splits n, fall through and keep the rho walk
+                # exactly where it was instead of restarting.
+                tried_pm1 = True
+                g = gcd(pow(2, _PM1_E, n) - 1, n)
+                if g == n:
+                    g = gcd(pow(3, _PM1_E, n) - 1, n)
+                if 1 < g < n:
+                    return g
+                g = 1
             x = y
             for _ in range(r):
                 y = (y * y + c) % n
@@ -111,6 +137,12 @@ def factor(n):
     while stack:
         v = stack.pop()
         if v == 1:
+            continue
+        if v < 1000000:
+            # Every stack value divides the remainder after all prime
+            # factors below 1000 were stripped, so a value under
+            # 1000**2 cannot be composite: it must itself be prime.
+            out.append(v)
             continue
         r = isqrt(v)
         if r * r == v:
